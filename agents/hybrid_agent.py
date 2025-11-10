@@ -1,236 +1,253 @@
 """
-Hybrid Agent - Combines rule-based heuristics with learned behavior.
+Hybrid Agent for NetHack.
+Combines rule-based logic with learned behaviors for robust gameplay.
 """
 
 import numpy as np
-from typing import Dict, Any, Optional
-from .base_agent import BaseAgent
+import torch
+import torch.nn as nn
+from typing import Any, Dict, Optional
+
+from agents.base_agent import BaseAgent
+
+
+class SimplePolicy(nn.Module):
+    """Simple neural network for decision making in uncertain situations."""
+    
+    def __init__(self, input_size: int, output_size: int):
+        super(SimplePolicy, self).__init__()
+        self.network = nn.Sequential(
+            nn.Linear(input_size, 256),
+            nn.ReLU(),
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.Linear(128, output_size),
+            nn.Softmax(dim=-1)
+        )
+        
+    def forward(self, x):
+        return self.network(x)
 
 
 class HybridAgent(BaseAgent):
     """
     Hybrid agent that combines:
-    - Hard-coded heuristics for basic survival (eating, fleeing)
-    - Simple strategy rules (exploration, item pickup)
-    - Random exploration with slight bias
+    1. Hand-crafted rules for common scenarios (exploration, combat, survival)
+    2. Neural network for complex decision-making
     
-    This approach is more sample-efficient than pure RL and more
-    practical than LLM-based agents.
+    This approach leverages domain knowledge while maintaining flexibility.
     """
     
-    def __init__(self, action_space, observation_space, config=None):
-        super().__init__(action_space, observation_space, config)
+    def __init__(
+        self, 
+        action_space: int, 
+        observation_space: Any,
+        rule_confidence_threshold: float = 0.7,
+        device: str = None
+    ):
+        """
+        Initialize the hybrid agent.
         
-        # Configuration
-        self.exploration_rate = self.config.get('exploration_rate', 0.3)
-        self.hunger_threshold = self.config.get('hunger_threshold', 500)
-        self.low_hp_threshold = self.config.get('low_hp_threshold', 0.3)
+        Args:
+            action_space: Number of possible actions
+            observation_space: Observation space from environment
+            rule_confidence_threshold: Confidence threshold to use rules vs network
+            device: Device to use (cuda/cpu)
+        """
+        super().__init__(action_space, observation_space)
         
-        # State tracking
-        self.last_hp = None
-        self.last_position = None
-        self.stuck_counter = 0
-        self.exploration_bias = None
+        # Set device
+        if device is None:
+            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        else:
+            self.device = torch.device(device)
+        
+        # Neural network for uncertain situations
+        self.obs_height = 21
+        self.obs_width = 79
+        self.input_size = self.obs_height * self.obs_width
+        self.policy_net = SimplePolicy(self.input_size, action_space).to(self.device)
+        
+        self.rule_confidence_threshold = rule_confidence_threshold
         
         # Statistics
-        self.total_reward = 0.0
-        self.episode_rewards = []
-        self.rule_activations = {
-            'eat': 0,
-            'flee': 0,
-            'search': 0,
-            'explore': 0,
-            'random': 0
-        }
-    
-    def act(self, observation: Dict, reward: float = 0.0, done: bool = False) -> int:
-        """
-        Select action using hybrid heuristics.
+        self.rule_decisions = 0
+        self.network_decisions = 0
+        self.last_hp = 100
         
-        Priority order:
-        1. Emergency rules (low HP, starving)
-        2. Tactical rules (monsters nearby, items)
-        3. Strategic rules (exploration)
-        4. Random exploration
+    def _process_observation(self, observation: Dict[str, Any]) -> np.ndarray:
+        """Process observation into neural network input."""
+        glyphs = observation.get('glyphs', np.zeros((self.obs_height, self.obs_width)))
+        return glyphs.flatten().astype(np.float32) / 256.0
+    
+    def _get_stats(self, observation: Dict[str, Any]) -> Dict[str, Any]:
+        """Extract useful statistics from observation."""
+        stats = {}
+        
+        if 'blstats' in observation:
+            blstats = observation['blstats']
+            stats['hp'] = blstats[10] if len(blstats) > 10 else 100
+            stats['max_hp'] = blstats[11] if len(blstats) > 11 else 100
+            stats['depth'] = blstats[12] if len(blstats) > 12 else 1
+            stats['gold'] = blstats[13] if len(blstats) > 13 else 0
+            stats['experience'] = blstats[18] if len(blstats) > 18 else 1
+            stats['hunger'] = blstats[21] if len(blstats) > 21 else 0
+        else:
+            stats = {'hp': 100, 'max_hp': 100, 'depth': 1, 'gold': 0, 'experience': 1, 'hunger': 0}
+            
+        return stats
+    
+    def _check_danger(self, observation: Dict[str, Any], stats: Dict[str, Any]) -> bool:
+        """Check if we're in a dangerous situation."""
+        # Low HP is dangerous
+        hp_ratio = stats['hp'] / max(1, stats['max_hp'])
+        if hp_ratio < 0.3:
+            return True
+            
+        # Check for nearby monsters
+        if 'glyphs' in observation:
+            glyphs = observation['glyphs']
+            center_y, center_x = glyphs.shape[0] // 2, glyphs.shape[1] // 2
+            nearby = glyphs[max(0, center_y-2):center_y+3, max(0, center_x-2):center_x+3]
+            
+            # Monster glyphs are typically in range 381-650
+            if np.any((nearby >= 381) & (nearby < 650)):
+                return True
+                
+        return False
+    
+    def _find_nearby_items(self, observation: Dict[str, Any]) -> Optional[tuple]:
+        """Find items near the player."""
+        if 'glyphs' not in observation:
+            return None
+            
+        glyphs = observation['glyphs']
+        center_y, center_x = glyphs.shape[0] // 2, glyphs.shape[1] // 2
+        
+        # Search nearby area for items (glyphs > 4000 are typically items)
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                y, x = center_y + dy, center_x + dx
+                if 0 <= y < glyphs.shape[0] and 0 <= x < glyphs.shape[1]:
+                    if glyphs[y, x] > 4000:
+                        return (dy, dx)
+        return None
+    
+    def _rule_based_action(self, observation: Dict[str, Any], stats: Dict[str, Any]) -> Optional[tuple]:
+        """
+        Apply rule-based logic to select an action.
+        
+        Returns:
+            (action, confidence) if rule applies, None otherwise
+        """
+        # Rule 1: If HP very low, try to escape (move randomly)
+        hp_ratio = stats['hp'] / max(1, stats['max_hp'])
+        if hp_ratio < 0.2:
+            # Move in a random direction to escape
+            escape_action = np.random.randint(1, 9)  # Movement actions
+            return (escape_action, 0.9)
+        
+        # Rule 2: If damaged recently, be cautious
+        if hasattr(self, 'last_hp') and stats['hp'] < self.last_hp:
+            # We took damage, maybe retreat
+            if hp_ratio < 0.5:
+                return (np.random.randint(1, 9), 0.7)
+        
+        # Rule 3: If we see items nearby and HP is okay, pick them up
+        if hp_ratio > 0.5:
+            item_pos = self._find_nearby_items(observation)
+            if item_pos is not None:
+                dy, dx = item_pos
+                # If item is right here, pick it up
+                if dy == 0 and dx == 0:
+                    return (10, 0.95)  # Pickup action
+                # Otherwise, move towards it
+                if abs(dy) > abs(dx):
+                    action = 1 if dy < 0 else 3  # North or South
+                else:
+                    action = 2 if dx > 0 else 4  # East or West
+                return (action, 0.6)
+        
+        # Rule 4: Basic exploration - prefer moving to searching
+        # If not in danger and no specific goal, explore
+        if not self._check_danger(observation, stats) and hp_ratio > 0.6:
+            # Random exploration with slight preference for forward movement
+            if np.random.random() < 0.7:
+                return (np.random.randint(1, 9), 0.5)
+        
+        # No strong rule applies
+        return None
+    
+    def act(self, observation: Dict[str, Any]) -> int:
+        """
+        Select an action using hybrid approach.
         
         Args:
             observation: Current game state
-            reward: Reward from previous action
-            done: Whether episode is done
             
         Returns:
-            Selected action
+            Action index
         """
-        self.step_count += 1
-        self.total_reward += reward
+        # Extract statistics
+        stats = self._get_stats(observation)
         
-        if done:
-            self.episode_rewards.append(self.total_reward)
-            self.total_reward = 0.0
-            return 0
+        # Try rule-based decision first
+        rule_result = self._rule_based_action(observation, stats)
         
-        # Extract game state
-        state = self._extract_state(observation)
+        if rule_result is not None:
+            action, confidence = rule_result
+            if confidence >= self.rule_confidence_threshold:
+                self.rule_decisions += 1
+                self.last_hp = stats['hp']
+                return action
         
-        # Rule 1: Eat if hungry
-        action = self._check_hunger_rule(state)
-        if action is not None:
-            self.rule_activations['eat'] += 1
-            return action
+        # Use neural network for complex decisions
+        self.network_decisions += 1
         
-        # Rule 2: Flee if low HP and monster nearby
-        action = self._check_flee_rule(state)
-        if action is not None:
-            self.rule_activations['flee'] += 1
-            return action
+        state = self._process_observation(observation)
+        state_tensor = torch.FloatTensor(state).unsqueeze(0).to(self.device)
         
-        # Rule 3: Search if stuck or in corridor
-        action = self._check_search_rule(state)
-        if action is not None:
-            self.rule_activations['search'] += 1
-            return action
+        with torch.no_grad():
+            action_probs = self.policy_net(state_tensor)
+            action = torch.multinomial(action_probs, 1).item()
         
-        # Rule 4: Biased exploration
-        action = self._exploration_strategy(state)
-        if action is not None:
-            self.rule_activations['explore'] += 1
-            return action
-        
-        # Default: Random action
-        self.rule_activations['random'] += 1
-        return self.action_space.sample()
-    
-    def _extract_state(self, observation: Dict) -> Dict[str, Any]:
-        """Extract relevant state information."""
-        state = {}
-        
-        # Character stats from blstats
-        if 'blstats' in observation:
-            stats = observation['blstats']
-            if len(stats) >= 21:
-                state['x'] = stats[0]
-                state['y'] = stats[1]
-                state['hp'] = stats[10]
-                state['max_hp'] = stats[11]
-                state['depth'] = stats[12]
-                state['gold'] = stats[13]
-                state['hunger'] = stats[20]
-                state['hp_ratio'] = stats[10] / max(1, stats[11])
-        
-        # Surroundings
-        if 'glyphs' in observation:
-            state['glyphs'] = observation['glyphs']
-        
-        # Message
-        if 'message' in observation:
-            msg = observation['message']
-            if isinstance(msg, bytes):
-                msg = msg.decode('ascii', errors='ignore')
-            state['message'] = msg
-        
-        return state
-    
-    def _check_hunger_rule(self, state: Dict) -> Optional[int]:
-        """Rule: Eat if hungry."""
-        hunger = state.get('hunger', 1000)
-        
-        # If very hungry, try to eat
-        if hunger < self.hunger_threshold:
-            # Action 'e' for eat is typically around index 6
-            # In practice, you'd need to open inventory and select food
-            # For simplicity, we'll use the 'eat' action if available
-            return 6  # Eat action
-        
-        return None
-    
-    def _check_flee_rule(self, state: Dict) -> Optional[int]:
-        """Rule: Flee if low HP and in danger."""
-        hp_ratio = state.get('hp_ratio', 1.0)
-        
-        if hp_ratio < self.low_hp_threshold:
-            # Check for nearby monsters
-            if 'glyphs' in state:
-                glyphs = state['glyphs']
-                y, x = state.get('y', 11), state.get('x', 40)
-                
-                if self._monsters_nearby(glyphs, y, x):
-                    # Try to move away from danger
-                    # Choose a random movement direction (preferably away)
-                    move_actions = [0, 1, 2, 3]  # n, s, e, w
-                    return np.random.choice(move_actions)
-        
-        return None
-    
-    def _check_search_rule(self, state: Dict) -> Optional[int]:
-        """Rule: Search if stuck or suspecting secret door."""
-        current_pos = (state.get('x', 0), state.get('y', 0))
-        
-        # Check if position hasn't changed
-        if self.last_position == current_pos:
-            self.stuck_counter += 1
-        else:
-            self.stuck_counter = 0
-        
-        self.last_position = current_pos
-        
-        # If stuck for several turns, search
-        if self.stuck_counter > 5:
-            self.stuck_counter = 0
-            return 5  # Search action
-        
-        return None
-    
-    def _exploration_strategy(self, state: Dict) -> Optional[int]:
-        """Rule: Biased exploration strategy."""
-        # Use exploration with slight bias toward unexplored areas
-        if np.random.random() > self.exploration_rate:
-            # Maintain direction for a bit
-            if self.exploration_bias is None or np.random.random() < 0.2:
-                # Choose new direction
-                self.exploration_bias = np.random.choice([0, 1, 2, 3])
-            
-            return self.exploration_bias
-        
-        return None
-    
-    def _monsters_nearby(self, glyphs, y: int, x: int, radius: int = 3) -> bool:
-        """Check if there are monsters nearby."""
-        h, w = glyphs.shape
-        
-        for dy in range(-radius, radius + 1):
-            for dx in range(-radius, radius + 1):
-                ny, nx = y + dy, x + dx
-                if 0 <= ny < h and 0 <= nx < w:
-                    glyph = glyphs[ny, nx]
-                    # Monster glyphs range (approximate)
-                    if 381 <= glyph <= 955:
-                        return True
-        
-        return False
+        self.last_hp = stats['hp']
+        return action
     
     def reset(self):
-        """Reset for new episode."""
+        """Reset at the start of a new episode."""
         super().reset()
-        self.total_reward = 0.0
-        self.last_hp = None
-        self.last_position = None
-        self.stuck_counter = 0
-        self.exploration_bias = None
+        self.last_hp = 100
+    
+    def save(self, path: str):
+        """Save agent state."""
+        torch.save({
+            'policy_net_state_dict': self.policy_net.state_dict(),
+            'episode_count': self.episode_count,
+            'total_steps': self.total_steps,
+        }, path)
+        print(f"Hybrid agent saved to {path}")
+    
+    def load(self, path: str):
+        """Load agent state."""
+        checkpoint = torch.load(path, map_location=self.device)
+        self.policy_net.load_state_dict(checkpoint['policy_net_state_dict'])
+        self.episode_count = checkpoint['episode_count']
+        self.total_steps = checkpoint['total_steps']
+        print(f"Hybrid agent loaded from {path}")
     
     def get_stats(self) -> Dict[str, Any]:
-        """Return agent statistics."""
+        """Get agent statistics."""
         stats = super().get_stats()
-        total_activations = sum(self.rule_activations.values())
-        
-        rule_percentages = {
-            k: (v / total_activations * 100) if total_activations > 0 else 0
-            for k, v in self.rule_activations.items()
-        }
-        
+        total_decisions = self.rule_decisions + self.network_decisions
         stats.update({
-            'mean_reward': np.mean(self.episode_rewards) if self.episode_rewards else 0.0,
-            'rule_usage': rule_percentages,
-            'agent_type': 'hybrid'
+            'rule_decisions': self.rule_decisions,
+            'network_decisions': self.network_decisions,
+            'rule_ratio': self.rule_decisions / max(1, total_decisions),
         })
         return stats
-
+    
+    def __repr__(self):
+        total = self.rule_decisions + self.network_decisions
+        rule_pct = 100 * self.rule_decisions / max(1, total)
+        return f"HybridAgent(rules={rule_pct:.1f}%, network={100-rule_pct:.1f}%)"

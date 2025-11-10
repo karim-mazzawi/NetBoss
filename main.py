@@ -1,344 +1,251 @@
 """
-NetBoss - Main entry point for running NetHack agents.
-
-Usage examples:
-    python main.py --agent random --episodes 10
-    python main.py --agent rl --episodes 100 --train
-    python main.py --agent llm --episodes 5
-    python main.py --agent hybrid --episodes 20
+Main entry point for running NetHack agents.
 """
 
 import argparse
 import os
 import sys
-from pathlib import Path
-from dotenv import load_dotenv
+from typing import Dict, Any
+import numpy as np
+from tqdm import tqdm
 
-from agents import RandomAgent, RLAgent, LLMAgent, HybridAgent
-from utils import make_nethack_env, Visualizer, StateParser
-
-
-def parse_args():
-    """Parse command line arguments."""
-    parser = argparse.ArgumentParser(
-        description='NetBoss - NetHack Agent Framework',
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter
-    )
-    
-    # Agent selection
-    parser.add_argument(
-        '--agent',
-        type=str,
-        choices=['random', 'rl', 'llm', 'hybrid'],
-        default='random',
-        help='Type of agent to run'
-    )
-    
-    # Training parameters
-    parser.add_argument(
-        '--episodes',
-        type=int,
-        default=10,
-        help='Number of episodes to run'
-    )
-    
-    parser.add_argument(
-        '--max-steps',
-        type=int,
-        default=5000,
-        help='Maximum steps per episode'
-    )
-    
-    parser.add_argument(
-        '--train',
-        action='store_true',
-        help='Enable training mode (for RL agents)'
-    )
-    
-    # Model management
-    parser.add_argument(
-        '--load',
-        type=str,
-        default=None,
-        help='Path to load model checkpoint from'
-    )
-    
-    parser.add_argument(
-        '--save-dir',
-        type=str,
-        default='checkpoints',
-        help='Directory to save checkpoints'
-    )
-    
-    parser.add_argument(
-        '--save-freq',
-        type=int,
-        default=100,
-        help='Save checkpoint every N episodes'
-    )
-    
-    # Visualization
-    parser.add_argument(
-        '--render',
-        action='store_true',
-        help='Render the game (warning: slow)'
-    )
-    
-    parser.add_argument(
-        '--save-replay',
-        action='store_true',
-        help='Save ttyrec replay files'
-    )
-    
-    parser.add_argument(
-        '--plot',
-        action='store_true',
-        help='Plot training progress at the end'
-    )
-    
-    # Agent-specific configs
-    parser.add_argument(
-        '--learning-rate',
-        type=float,
-        default=1e-4,
-        help='Learning rate (RL agents)'
-    )
-    
-    parser.add_argument(
-        '--epsilon',
-        type=float,
-        default=1.0,
-        help='Initial epsilon for exploration (RL agents)'
-    )
-    
-    parser.add_argument(
-        '--llm-model',
-        type=str,
-        default='gpt-3.5-turbo',
-        help='LLM model to use (llm agent)'
-    )
-    
-    # Misc
-    parser.add_argument(
-        '--seed',
-        type=int,
-        default=None,
-        help='Random seed'
-    )
-    
-    parser.add_argument(
-        '--verbose',
-        action='store_true',
-        help='Print detailed information'
-    )
-    
-    return parser.parse_args()
+from agents import RandomAgent, DQNAgent, HybridAgent
+try:
+    from agents import LLMAgent
+    LLM_AVAILABLE = True
+except ImportError:
+    LLMAgent = None
+    LLM_AVAILABLE = False
+from utils import make_nethack_env, GameVisualizer
+from configs import DEFAULT_CONFIG
 
 
-def create_agent(agent_type, env, config):
+def create_agent(agent_type: str, action_space: int, observation_space: Any, **kwargs):
     """
-    Create an agent of the specified type.
+    Create an agent based on type.
     
     Args:
         agent_type: Type of agent ('random', 'rl', 'llm', 'hybrid')
-        env: NetHack environment
-        config: Configuration dictionary
+        action_space: Number of actions
+        observation_space: Observation space
+        **kwargs: Additional arguments for agent
         
     Returns:
         Agent instance
     """
-    action_space = env.action_space
-    observation_space = env.observation_space
-    
     if agent_type == 'random':
-        return RandomAgent(action_space, observation_space, config)
-    
-    elif agent_type == 'rl':
-        return RLAgent(action_space, observation_space, config)
-    
+        return RandomAgent(action_space, observation_space)
+    elif agent_type == 'rl' or agent_type == 'dqn':
+        return DQNAgent(action_space, observation_space, **kwargs)
     elif agent_type == 'llm':
-        return LLMAgent(action_space, observation_space, config)
-    
+        if not LLM_AVAILABLE or LLMAgent is None:
+            raise ImportError("LLM agent requires: pip install openai python-dotenv")
+        return LLMAgent(action_space, observation_space, **kwargs)
     elif agent_type == 'hybrid':
-        return HybridAgent(action_space, observation_space, config)
-    
+        return HybridAgent(action_space, observation_space, **kwargs)
     else:
         raise ValueError(f"Unknown agent type: {agent_type}")
 
 
-def run_episode(env, agent, max_steps, verbose=False):
+def run_episode(env, agent, visualizer=None, render=False, max_steps=None):
     """
     Run a single episode.
     
     Args:
         env: NetHack environment
         agent: Agent to run
-        max_steps: Maximum steps per episode
-        verbose: Whether to print detailed info
+        visualizer: Optional visualizer
+        render: Whether to render to console
+        max_steps: Maximum steps (None for no limit)
         
     Returns:
-        Tuple of (total_reward, steps, final_score)
+        Episode statistics
     """
-    obs = env.reset()
+    observation = env.reset()
     agent.reset()
     
-    total_reward = 0
-    steps = 0
+    episode_reward = 0
+    episode_steps = 0
     done = False
     
-    while not done and steps < max_steps:
-        # Agent selects action
-        action = agent.act(obs, total_reward, done)
+    while not done:
+        # Render if requested
+        if render and visualizer:
+            visualizer.render_to_console(observation)
         
-        # Environment step
-        obs, reward, done, info = env.step(action)
+        # Select action
+        action = agent.act(observation)
         
-        total_reward += reward
-        steps += 1
+        # Take step
+        next_observation, reward, done, info = env.step(action)
         
-        # Verbose output
-        if verbose and steps % 100 == 0:
-            state_desc = StateParser.get_full_state_description(obs)
-            print(f"  Step {steps}: {state_desc}")
+        # Update agent
+        agent.update(observation, action, reward, next_observation, done, info)
+        
+        # Update stats
+        episode_reward += reward
+        episode_steps += 1
+        observation = next_observation
+        
+        # Check max steps
+        if max_steps and episode_steps >= max_steps:
+            break
     
-    # Final stats
-    final_score = 0
-    if 'blstats' in obs:
-        stats = StateParser.parse_blstats(obs['blstats'])
-        final_score = stats.get('score', 0)
+    # Get final stats
+    stats = {
+        'reward': episode_reward,
+        'steps': episode_steps,
+        'score': info.get('episode', {}).get('r', episode_reward),
+    }
     
-    return total_reward, steps, final_score
+    # Add blstats if available
+    if 'blstats' in observation:
+        blstats = observation['blstats']
+        stats['depth'] = int(blstats[12]) if len(blstats) > 12 else 0
+        stats['gold'] = int(blstats[13]) if len(blstats) > 13 else 0
+        stats['experience'] = int(blstats[18]) if len(blstats) > 18 else 0
+    
+    return stats
 
 
 def main():
-    """Main entry point."""
-    # Load environment variables
-    load_dotenv()
+    """Main function."""
+    parser = argparse.ArgumentParser(description='Run NetHack agents')
+    parser.add_argument('--agent', type=str, default='random',
+                       choices=['random', 'rl', 'dqn', 'llm', 'hybrid'],
+                       help='Agent type to use')
+    parser.add_argument('--episodes', type=int, default=5,
+                       help='Number of episodes to run')
+    parser.add_argument('--max-steps', type=int, default=None,
+                       help='Maximum steps per episode')
+    parser.add_argument('--render', action='store_true',
+                       help='Render game to console')
+    parser.add_argument('--checkpoint', type=str, default=None,
+                       help='Path to checkpoint to load (for RL/Hybrid agents)')
+    parser.add_argument('--character', type=str, default=None,
+                       help='NetHack character (e.g., mon-hum-neu-mal)')
+    parser.add_argument('--seed', type=int, default=None,
+                       help='Random seed')
     
-    # Parse arguments
-    args = parse_args()
+    args = parser.parse_args()
     
-    print("="*60)
-    print("NetBoss - NetHack Agent Framework")
-    print("="*60)
-    print(f"Agent Type: {args.agent}")
-    print(f"Episodes: {args.episodes}")
-    print(f"Training Mode: {args.train if args.agent == 'rl' else 'N/A'}")
-    print("="*60 + "\n")
-    
-    # Create save directory
-    save_dir = Path(args.save_dir)
-    save_dir.mkdir(exist_ok=True)
+    # Set random seed
+    if args.seed is not None:
+        np.random.seed(args.seed)
     
     # Create environment
-    print("Creating NetHack environment...")
-    env = make_nethack_env(
-        render_mode='human' if args.render else None,
-        save_ttyrec=args.save_replay,
-        savedir=str(save_dir / 'replays') if args.save_replay else None,
-        max_episode_steps=args.max_steps
-    )
-    print()
+    character = args.character or DEFAULT_CONFIG['character']
+    max_episode_steps = args.max_steps or DEFAULT_CONFIG['max_episode_steps']
     
-    # Agent configuration
-    config = {
-        'learning_rate': args.learning_rate,
-        'epsilon_start': args.epsilon,
-        'model': args.llm_model
-    }
+    print(f"Creating NetHack environment (character: {character})...")
+    try:
+        env = make_nethack_env(
+            character=character,
+            max_episode_steps=max_episode_steps
+        )
+    except ImportError as e:
+        print(f"\nError: {e}")
+        print("\nPlease install NLE first:")
+        print("  pip install nle")
+        sys.exit(1)
     
     # Create agent
     print(f"Creating {args.agent} agent...")
-    agent = create_agent(args.agent, env, config)
     
-    # Load checkpoint if specified
-    if args.load:
-        print(f"Loading checkpoint from {args.load}...")
-        agent.load(args.load)
-    
-    # Set training/eval mode
-    if hasattr(agent, 'train_mode') and hasattr(agent, 'eval_mode'):
-        if args.train:
-            agent.train_mode()
-            print("Training mode enabled")
-        else:
-            agent.eval_mode()
-            print("Evaluation mode enabled")
-    
-    print()
-    
-    # Visualizer for tracking progress
-    visualizer = Visualizer()
-    
-    # Run episodes
-    print(f"Running {args.episodes} episodes...\n")
+    agent_kwargs = {}
+    if args.agent in ['rl', 'dqn']:
+        agent_kwargs = DEFAULT_CONFIG['dqn']
+    elif args.agent == 'llm':
+        agent_kwargs = DEFAULT_CONFIG['llm']
+    elif args.agent == 'hybrid':
+        agent_kwargs = DEFAULT_CONFIG['hybrid']
     
     try:
-        for episode in range(args.episodes):
-            print(f"Episode {episode + 1}/{args.episodes}")
-            
-            # Run episode
-            reward, steps, score = run_episode(
-                env, agent, args.max_steps, verbose=args.verbose
-            )
-            
-            # Record statistics
-            visualizer.add_episode(reward, steps, score)
-            
-            # Print episode summary
-            print(f"  Reward: {reward:.2f} | Steps: {steps} | Score: {score}")
-            
-            # Print agent stats
-            if args.verbose:
-                stats = agent.get_stats()
-                print(f"  Agent Stats: {stats}")
-            
-            print()
-            
-            # Save checkpoint periodically
-            if hasattr(agent, 'save') and args.train and (episode + 1) % args.save_freq == 0:
-                checkpoint_path = save_dir / f'{args.agent}_episode_{episode + 1}.pth'
-                agent.save(str(checkpoint_path))
-        
-        # Final summary
-        print("\n" + "="*60)
-        print("COMPLETED!")
-        print("="*60)
-        visualizer.print_summary()
-        
-        # Save final model
-        if hasattr(agent, 'save') and args.train:
-            final_path = save_dir / f'{args.agent}_final.pth'
-            agent.save(str(final_path))
-        
-        # Save LLM decisions if applicable
-        if args.agent == 'llm' and hasattr(agent, 'save_decisions'):
-            decisions_path = save_dir / 'llm_decisions.json'
-            agent.save_decisions(str(decisions_path))
-        
-        # Plot results
-        if args.plot:
-            plot_path = save_dir / f'{args.agent}_training_plot.png'
-            visualizer.plot_training_progress(str(plot_path))
-        
-    except KeyboardInterrupt:
-        print("\n\nInterrupted by user. Saving progress...")
-        visualizer.print_summary()
-        
-        if hasattr(agent, 'save') and args.train:
-            interrupt_path = save_dir / f'{args.agent}_interrupted.pth'
-            agent.save(str(interrupt_path))
-    
+        agent = create_agent(
+            args.agent,
+            env.action_space.n,
+            env.observation_space,
+            **agent_kwargs
+        )
     except Exception as e:
-        print(f"\nError occurred: {e}")
-        import traceback
-        traceback.print_exc()
+        print(f"\nError creating agent: {e}")
+        sys.exit(1)
     
-    finally:
-        env.close()
-        print("\nEnvironment closed. Goodbye!")
+    # Load checkpoint if provided
+    if args.checkpoint and hasattr(agent, 'load'):
+        print(f"Loading checkpoint from {args.checkpoint}...")
+        agent.load(args.checkpoint)
+    
+    # Create visualizer
+    visualizer = GameVisualizer() if args.render else None
+    
+    # Run episodes
+    print(f"\nRunning {args.episodes} episodes...")
+    print("=" * 80)
+    
+    all_stats = []
+    
+    for episode in tqdm(range(args.episodes), desc="Episodes"):
+        stats = run_episode(
+            env,
+            agent,
+            visualizer=visualizer,
+            render=args.render,
+            max_steps=args.max_steps
+        )
+        
+        all_stats.append(stats)
+        
+        # Print episode summary
+        print(f"\nEpisode {episode + 1}: "
+              f"Reward={stats['reward']:.1f}, "
+              f"Steps={stats['steps']}, "
+              f"Depth={stats.get('depth', 0)}, "
+              f"Gold={stats.get('gold', 0)}")
+        
+        # Print agent stats
+        agent_stats = agent.get_stats()
+        if agent_stats:
+            print(f"  Agent: {agent}")
+            for key, value in agent_stats.items():
+                if isinstance(value, float):
+                    print(f"    {key}: {value:.3f}")
+                else:
+                    print(f"    {key}: {value}")
+    
+    # Print summary statistics
+    print("\n" + "=" * 80)
+    print("SUMMARY STATISTICS")
+    print("=" * 80)
+    
+    rewards = [s['reward'] for s in all_stats]
+    steps = [s['steps'] for s in all_stats]
+    depths = [s.get('depth', 0) for s in all_stats]
+    golds = [s.get('gold', 0) for s in all_stats]
+    
+    print(f"Total Episodes: {len(all_stats)}")
+    print(f"\nRewards:")
+    print(f"  Mean: {np.mean(rewards):.2f}")
+    print(f"  Std:  {np.std(rewards):.2f}")
+    print(f"  Min:  {np.min(rewards):.2f}")
+    print(f"  Max:  {np.max(rewards):.2f}")
+    
+    print(f"\nSteps:")
+    print(f"  Mean: {np.mean(steps):.1f}")
+    print(f"  Std:  {np.std(steps):.1f}")
+    
+    print(f"\nMax Depth Reached:")
+    print(f"  Mean: {np.mean(depths):.1f}")
+    print(f"  Max:  {np.max(depths)}")
+    
+    print(f"\nGold Collected:")
+    print(f"  Mean: {np.mean(golds):.1f}")
+    print(f"  Max:  {np.max(golds)}")
+    
+    print("=" * 80)
+    
+    env.close()
 
 
 if __name__ == '__main__':
     main()
-

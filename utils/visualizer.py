@@ -1,152 +1,168 @@
 """
-Visualizer - Tools for visualizing NetHack gameplay and statistics.
+Visualization utilities for NetHack game state.
 """
 
 import numpy as np
-import matplotlib.pyplot as plt
-from typing import List, Dict, Any
-from pathlib import Path
+from typing import Dict, Any, Optional
+import os
 
 
-class Visualizer:
-    """Visualization utilities for NetHack agents."""
+class GameVisualizer:
+    """
+    Visualizes NetHack game state.
+    Can render to console or save as images.
+    """
     
-    def __init__(self):
-        self.episode_rewards = []
-        self.episode_lengths = []
-        self.episode_scores = []
+    # Basic glyph to ASCII mapping (simplified)
+    GLYPH_MAP = {
+        range(0, 34): ' ',  # Floor/terrain
+        range(34, 35): '|',  # Wall vertical
+        range(35, 36): '-',  # Wall horizontal
+        range(36, 37): '+',  # Door
+        range(37, 38): '#',  # Corridor
+    }
     
-    def add_episode(self, reward: float, length: int, score: float = 0):
-        """Record episode statistics."""
-        self.episode_rewards.append(reward)
-        self.episode_lengths.append(length)
-        self.episode_scores.append(score)
-    
-    def plot_training_progress(self, save_path: str = None, window: int = 10):
+    def __init__(self, save_dir: Optional[str] = None):
         """
-        Plot training progress over episodes.
+        Initialize visualizer.
         
         Args:
-            save_path: Path to save the plot
-            window: Moving average window size
+            save_dir: Directory to save visualizations (optional)
         """
-        fig, axes = plt.subplots(3, 1, figsize=(10, 12))
-        
-        # Plot rewards
-        axes[0].plot(self.episode_rewards, alpha=0.3, label='Episode Reward')
-        if len(self.episode_rewards) >= window:
-            moving_avg = self._moving_average(self.episode_rewards, window)
-            axes[0].plot(moving_avg, label=f'{window}-Episode Moving Average')
-        axes[0].set_xlabel('Episode')
-        axes[0].set_ylabel('Reward')
-        axes[0].set_title('Episode Rewards Over Time')
-        axes[0].legend()
-        axes[0].grid(True, alpha=0.3)
-        
-        # Plot episode lengths
-        axes[1].plot(self.episode_lengths, alpha=0.3, label='Episode Length')
-        if len(self.episode_lengths) >= window:
-            moving_avg = self._moving_average(self.episode_lengths, window)
-            axes[1].plot(moving_avg, label=f'{window}-Episode Moving Average')
-        axes[1].set_xlabel('Episode')
-        axes[1].set_ylabel('Steps')
-        axes[1].set_title('Episode Length Over Time')
-        axes[1].legend()
-        axes[1].grid(True, alpha=0.3)
-        
-        # Plot scores
-        axes[2].plot(self.episode_scores, alpha=0.3, label='Episode Score')
-        if len(self.episode_scores) >= window:
-            moving_avg = self._moving_average(self.episode_scores, window)
-            axes[2].plot(moving_avg, label=f'{window}-Episode Moving Average')
-        axes[2].set_xlabel('Episode')
-        axes[2].set_ylabel('Score')
-        axes[2].set_title('Game Score Over Time')
-        axes[2].legend()
-        axes[2].grid(True, alpha=0.3)
-        
-        plt.tight_layout()
-        
-        if save_path:
-            plt.savefig(save_path, dpi=150, bbox_inches='tight')
-            print(f"Training plot saved to {save_path}")
-        else:
-            plt.show()
-        
-        plt.close()
+        self.save_dir = save_dir
+        if save_dir and not os.path.exists(save_dir):
+            os.makedirs(save_dir)
     
-    @staticmethod
-    def _moving_average(data: List[float], window: int) -> np.ndarray:
-        """Calculate moving average."""
-        if len(data) < window:
-            return np.array(data)
-        return np.convolve(data, np.ones(window)/window, mode='valid')
+    def render_to_console(self, observation: Dict[str, Any], show_stats: bool = True):
+        """
+        Render game state to console.
+        
+        Args:
+            observation: Game observation
+            show_stats: Whether to show character stats
+        """
+        print("\n" + "=" * 80)
+        
+        # Render stats
+        if show_stats and 'blstats' in observation:
+            self._render_stats(observation['blstats'])
+        
+        # Render message
+        if 'message' in observation:
+            msg = bytes(observation['message']).decode('ascii', errors='ignore').strip()
+            if msg:
+                print(f"Message: {msg}")
+                print("-" * 80)
+        
+        # Render glyphs (game screen)
+        if 'glyphs' in observation:
+            self._render_glyphs(observation['glyphs'])
+        
+        print("=" * 80)
     
-    def print_summary(self):
-        """Print summary statistics."""
-        if not self.episode_rewards:
-            print("No episodes recorded yet.")
+    def _render_stats(self, blstats: np.ndarray):
+        """Render character statistics."""
+        if len(blstats) < 22:
+            print("Stats: [Not available]")
             return
+            
+        hp = blstats[10]
+        max_hp = blstats[11]
+        depth = blstats[12]
+        gold = blstats[13]
+        exp_level = blstats[18]
         
-        print("\n" + "="*50)
-        print("TRAINING SUMMARY")
-        print("="*50)
-        print(f"Total Episodes: {len(self.episode_rewards)}")
-        print(f"\nRewards:")
-        print(f"  Mean: {np.mean(self.episode_rewards):.2f}")
-        print(f"  Std:  {np.std(self.episode_rewards):.2f}")
-        print(f"  Min:  {np.min(self.episode_rewards):.2f}")
-        print(f"  Max:  {np.max(self.episode_rewards):.2f}")
-        
-        print(f"\nEpisode Lengths:")
-        print(f"  Mean: {np.mean(self.episode_lengths):.2f}")
-        print(f"  Min:  {np.min(self.episode_lengths)}")
-        print(f"  Max:  {np.max(self.episode_lengths)}")
-        
-        if any(self.episode_scores):
-            print(f"\nScores:")
-            print(f"  Mean: {np.mean(self.episode_scores):.2f}")
-            print(f"  Max:  {np.max(self.episode_scores):.2f}")
-        
-        # Last 10 episodes
-        if len(self.episode_rewards) >= 10:
-            print(f"\nLast 10 Episodes:")
-            print(f"  Mean Reward: {np.mean(self.episode_rewards[-10:]):.2f}")
-            print(f"  Mean Length: {np.mean(self.episode_lengths[-10:]):.2f}")
-        
-        print("="*50 + "\n")
+        print(f"HP: {hp}/{max_hp} | Depth: {depth} | Gold: {gold} | XP Level: {exp_level}")
+        print("-" * 80)
     
-    @staticmethod
-    def render_glyphs_as_ascii(glyphs: np.ndarray, max_lines: int = 21) -> str:
+    def _render_glyphs(self, glyphs: np.ndarray):
         """
-        Convert glyph array to ASCII representation.
+        Render glyphs as ASCII art.
         
         Args:
             glyphs: Glyph array from observation
-            max_lines: Maximum lines to display
+        """
+        # NetHack glyphs are complex; we'll use a simplified rendering
+        # Just show the raw structure
+        
+        height, width = glyphs.shape
+        
+        # Convert glyphs to simple ASCII
+        ascii_map = {
+            0: ' ',   # Nothing
+        }
+        
+        # Print a subset if too large
+        display_height = min(height, 21)
+        display_width = min(width, 79)
+        
+        for y in range(display_height):
+            line = ""
+            for x in range(display_width):
+                glyph = glyphs[y, x]
+                
+                # Simplified glyph rendering
+                if glyph == 0:
+                    char = ' '
+                elif glyph < 34:  # Floor
+                    char = '.'
+                elif 34 <= glyph < 70:  # Walls, doors
+                    char = '#'
+                elif 381 <= glyph < 650:  # Monsters
+                    char = 'M'
+                elif glyph > 4000:  # Items
+                    char = '%'
+                else:
+                    char = '?'
+                    
+                line += char
+            print(line)
+    
+    def get_stats_dict(self, observation: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Extract statistics as a dictionary.
+        
+        Args:
+            observation: Game observation
             
         Returns:
-            ASCII string representation
+            Dictionary of statistics
         """
-        # This is simplified - proper conversion requires glyph-to-char mapping
-        # For now, just show a basic representation
-        h, w = glyphs.shape
-        lines = []
+        stats = {}
         
-        for i in range(min(h, max_lines)):
-            line = ""
-            for j in range(w):
-                glyph = glyphs[i, j]
-                # Very basic mapping
-                if glyph == 0:
-                    line += " "
-                elif glyph < 100:
-                    line += "."
-                elif 381 <= glyph <= 955:
-                    line += "M"  # Monster
-                else:
-                    line += "#"
-            lines.append(line)
+        if 'blstats' in observation:
+            blstats = observation['blstats']
+            if len(blstats) >= 22:
+                stats = {
+                    'hp': int(blstats[10]),
+                    'max_hp': int(blstats[11]),
+                    'depth': int(blstats[12]),
+                    'gold': int(blstats[13]),
+                    'exp_level': int(blstats[18]),
+                    'exp_points': int(blstats[19]),
+                    'armor_class': int(blstats[16]),
+                    'strength': int(blstats[1]),
+                }
         
-        return "\n".join(lines)
-
+        if 'message' in observation:
+            msg = bytes(observation['message']).decode('ascii', errors='ignore').strip()
+            stats['message'] = msg
+        
+        return stats
+    
+    def save_frame(self, observation: Dict[str, Any], episode: int, step: int):
+        """
+        Save current frame to disk.
+        
+        Args:
+            observation: Game observation
+            episode: Episode number
+            step: Step number
+        """
+        if self.save_dir is None:
+            return
+        
+        # Save as numpy array
+        if 'glyphs' in observation:
+            filename = os.path.join(self.save_dir, f"ep{episode}_step{step}.npy")
+            np.save(filename, observation['glyphs'])

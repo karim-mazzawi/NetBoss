@@ -1,19 +1,27 @@
 """
-NetBoss Agents Module
-Contains different agent implementations for playing NetHack.
+NetBoss Agent Package
+Contains various agent implementations for playing NetHack.
 """
 
-from .base_agent import BaseAgent
-from .random_agent import RandomAgent
-from .rl_agent import RLAgent
-from .llm_agent import LLMAgent
-from .hybrid_agent import HybridAgent
+from agents.base_agent import BaseAgent
+from agents.random_agent import RandomAgent
+from agents.rl_agent import DQNAgent
+
+# Import LLM and Hybrid agents conditionally
+try:
+    from agents.llm_agent import LLMAgent
+    LLM_AVAILABLE = True
+except ImportError as e:
+    print(f"Warning: LLM agent not available: {e}")
+    LLMAgent = None
+    LLM_AVAILABLE = False
+
+from agents.hybrid_agent import HybridAgent
 
 __all__ = [
     'BaseAgent',
     'RandomAgent',
-    'RLAgent',
+    'DQNAgent',
     'LLMAgent',
-    'HybridAgent'
+    'HybridAgent',
 ]
-

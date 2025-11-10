@@ -1,107 +1,124 @@
-# Quick Start Guide
+# NetBoss Quick Start Guide
+
+Get up and running with NetBoss in 5 minutes!
 
 ## Installation
 
-1. **Install Python dependencies:**
+1. **Clone or navigate to the project**:
 ```bash
 cd f:\projects\NetBoss
+```
+
+2. **Create a virtual environment** (recommended):
+```bash
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate  # On Windows
+# source venv/bin/activate  # On Linux/Mac
+```
+
+3. **Install dependencies**:
+```bash
 pip install -r requirements.txt
 ```
 
-2. **For LLM Agent, create a `.env` file:**
+Note: On Windows, you may need Visual Studio Build Tools for NLE.
+
+## Try Each Agent in 1 Minute
+
+### 1. Random Agent (Baseline)
+The simplest agent - takes random actions.
+
+```bash
+python main.py --agent random --episodes 3
+```
+
+### 2. LLM-Powered Agent (Most Intelligent)
+Uses GPT-4 to make smart decisions.
+
+**Setup**: Copy `.env.example` to `.env` and add your OpenAI API key:
 ```bash
 copy .env.example .env
+# Edit .env and add: OPENAI_API_KEY=your_key_here
 ```
-Then edit `.env` and add your OpenAI API key.
 
-## Running Agents
-
-### Random Agent (Baseline)
+**Run**:
 ```bash
-python main.py --agent random --episodes 10
+python main.py --agent llm --episodes 3
 ```
 
-### Reinforcement Learning Agent
+### 3. Hybrid Agent (Rule-Based + Neural)
+Combines hand-crafted rules with neural networks.
 
-**Training:**
 ```bash
-python main.py --agent rl --episodes 500 --train --save-freq 50
+python main.py --agent hybrid --episodes 3
 ```
 
-**Evaluation:**
+### 4. Deep RL Agent (Learnable)
+A DQN agent that learns through reinforcement learning.
+
+**Train it first**:
 ```bash
-python main.py --agent rl --episodes 10 --load checkpoints/rl_final.pth
+python train.py --agent rl --episodes 100
 ```
 
-### LLM Agent
+**Then run it**:
 ```bash
-python main.py --agent llm --episodes 5
+python main.py --agent rl --checkpoint checkpoints/rl_best.pth --episodes 3
 ```
-Note: This uses OpenAI API and will incur costs!
 
-### Hybrid Agent
+## Render the Game
+
+See what's happening in the terminal:
+
 ```bash
-python main.py --agent hybrid --episodes 20
+python main.py --agent llm --episodes 1 --render
 ```
 
-## Additional Options
+## Monitor Training
 
-### Render Game (Slow)
+When training RL agents, you can visualize progress with TensorBoard:
+
 ```bash
-python main.py --agent random --episodes 1 --render
+# In one terminal, start training
+python train.py --agent rl --episodes 1000
+
+# In another terminal, start TensorBoard
+tensorboard --logdir=logs
 ```
 
-### Save Replays
+Then open http://localhost:6006 in your browser.
+
+## Evaluate Performance
+
+Run a proper evaluation over many episodes:
+
 ```bash
-python main.py --agent hybrid --episodes 5 --save-replay
+python evaluate.py --agent rl --checkpoint checkpoints/rl_best.pth --episodes 100
 ```
 
-### Plot Training Progress
-```bash
-python main.py --agent rl --episodes 100 --train --plot
-```
-
-### Verbose Mode
-```bash
-python main.py --agent random --episodes 5 --verbose
-```
-
-## Troubleshooting
-
-### NLE Installation Issues
-If NLE fails to install, you may need to install dependencies first:
-- On Windows: Install Visual Studio Build Tools
-- On Linux: `sudo apt-get install cmake build-essential`
-
-### CUDA for RL Agent
-The RL agent will automatically use CUDA if available. To check:
-```python
-import torch
-print(torch.cuda.is_available())
-```
+Results are saved to `results/` directory.
 
 ## Next Steps
 
-1. **Experiment with hyperparameters** - Edit the config in `main.py` or pass via command line
-2. **Improve reward shaping** - Modify `utils/environment.py`
-3. **Add new agent types** - Create new agent classes in `agents/`
-4. **Better state representations** - Enhance `utils/state_parser.py`
+- **Customize agents**: Edit files in `agents/` directory
+- **Try different characters**: Use `--character` flag (e.g., "wiz-elf-cha-mal")
+- **Extend the framework**: Add your own agent by inheriting from `BaseAgent`
+- **Read the full README**: Check `README.md` for detailed documentation
 
-## Performance Expectations
+## Common Issues
 
-- **Random Agent**: ~50-100 turns
-- **RL Agent (untrained)**: Similar to random
-- **RL Agent (trained 1M steps)**: ~500-1000 turns
-- **LLM Agent**: Variable, but can show intelligent behavior
-- **Hybrid Agent**: ~200-500 turns
+**ImportError: No module named 'nle'**
+- Solution: `pip install nle`
+- On Windows, may need: https://visualstudio.microsoft.com/downloads/ (Build Tools)
 
-NetHack is extremely difficult - even state-of-the-art agents struggle!
+**LLM agent not working**
+- Check `.env` file has valid `OPENAI_API_KEY`
+- Alternative: Use cheaper model in `.env`: `LLM_MODEL=gpt-3.5-turbo`
 
-## Resources
+**Training is slow**
+- Use GPU: Install CUDA-enabled PyTorch from https://pytorch.org/
+- Reduce episodes or use smaller network
 
-- [NLE Documentation](https://github.com/facebookresearch/nle)
-- [NetHack Wiki](https://nethackwiki.com/)
-- [NetHack Guide for Beginners](https://nethackwiki.com/wiki/Guidebook)
+## Have Fun!
 
+NetHack is one of the hardest games for AI. Don't expect to beat it quickly - the challenge is part of the fun! 🎮

@@ -4,9 +4,6 @@ __pycache__/
 *$py.class
 *.so
 .Python
-env/
-venv/
-ENV/
 build/
 develop-eggs/
 dist/
@@ -23,10 +20,10 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
+# Virtual Environment
 venv/
-ENV/
 env/
+ENV/
 .venv
 
 # IDE
@@ -35,39 +32,34 @@ env/
 *.swp
 *.swo
 *~
-.DS_Store
 
-# Logs and databases
-*.log
-*.sqlite3
-*.db
-
-# Model checkpoints and training outputs
-checkpoints/
-runs/
-logs/
-models/
-*.pth
-*.pt
-*.ckpt
+# Jupyter Notebook
+.ipynb_checkpoints
 
 # Environment variables
 .env
 .env.local
 
-# NetHack specific
-*.ttyrec
-nle_data/
-
-# Jupyter Notebooks
-.ipynb_checkpoints
-*.ipynb
+# Model checkpoints and logs
+checkpoints/
+logs/
+runs/
+*.pth
+*.pt
+*.ckpt
 
 # TensorBoard
 events.out.tfevents.*
 
-# Temporary files
-tmp/
-temp/
-*.tmp
+# NetHack specific
+*.ttyrec
+nle_data/
 
+# OS
+.DS_Store
+Thumbs.db
+
+# Experiment results
+results/
+experiments/
+*.log

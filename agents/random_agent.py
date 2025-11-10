@@ -1,60 +1,47 @@
 """
-Random Agent - Baseline agent that takes random actions.
+Random Agent - Takes random actions.
+Useful as a baseline to compare other agents against.
 """
 
 import numpy as np
-from typing import Dict, Any
-from .base_agent import BaseAgent
+from typing import Any, Dict
+from agents.base_agent import BaseAgent
 
 
 class RandomAgent(BaseAgent):
     """
-    A simple baseline agent that selects actions uniformly at random.
+    Agent that selects actions uniformly at random.
     
-    This agent is useful for:
-    - Establishing a baseline performance metric
-    - Testing the environment setup
-    - Understanding the action space and game mechanics
+    This serves as a baseline to evaluate more sophisticated agents.
     """
     
-    def __init__(self, action_space, observation_space, config=None):
-        super().__init__(action_space, observation_space, config)
-        self.total_reward = 0.0
-        self.episode_rewards = []
-        
-    def act(self, observation: Dict, reward: float = 0.0, done: bool = False) -> int:
+    def __init__(self, action_space: int, observation_space: Any, seed: int = None):
         """
-        Select a random action from the action space.
+        Initialize the random agent.
         
         Args:
-            observation: Current game state (unused for random agent)
-            reward: Reward from previous action
-            done: Whether episode is complete
+            action_space: Number of possible actions
+            observation_space: Observation space from the environment
+            seed: Random seed for reproducibility
+        """
+        super().__init__(action_space, observation_space)
+        self.rng = np.random.RandomState(seed)
+        
+    def act(self, observation: Dict[str, Any]) -> int:
+        """
+        Select a random action.
+        
+        Args:
+            observation: Current game state (not used)
             
         Returns:
-            A random action integer
+            Random action index
         """
-        self.step_count += 1
-        self.total_reward += reward
-        
-        if done:
-            self.episode_rewards.append(self.total_reward)
-            self.total_reward = 0.0
-        
-        return self.action_space.sample()
+        return self.rng.randint(0, self.action_space)
     
     def reset(self):
-        """Reset for a new episode."""
+        """Reset episode counter."""
         super().reset()
-        self.total_reward = 0.0
-    
-    def get_stats(self) -> Dict[str, Any]:
-        """Return agent statistics."""
-        stats = super().get_stats()
-        stats.update({
-            'mean_reward': np.mean(self.episode_rewards) if self.episode_rewards else 0.0,
-            'total_episodes': len(self.episode_rewards),
-            'agent_type': 'random'
-        })
-        return stats
-
+        
+    def __repr__(self):
+        return f"RandomAgent(action_space={self.action_space})"

@@ -1,297 +1,269 @@
 """
-LLM-Powered Agent - Uses language models to make decisions based on game state.
+LLM-Powered Agent for NetHack.
+Uses language models (GPT-4, etc.) to make decisions based on game state descriptions.
 """
 
 import os
-import json
-from typing import Dict, Any, List
-from .base_agent import BaseAgent
+import numpy as np
+from typing import Any, Dict, Optional
+from dotenv import load_dotenv
+
+from agents.base_agent import BaseAgent
+
+# Load environment variables
+load_dotenv()
 
 try:
     from openai import OpenAI
     OPENAI_AVAILABLE = True
 except ImportError:
     OPENAI_AVAILABLE = False
+    print("Warning: openai package not installed. LLM agent will not work.")
+    print("Install with: pip install openai")
 
 
 class LLMAgent(BaseAgent):
     """
-    Agent that uses a Large Language Model to make decisions.
+    Agent that uses Large Language Models to make decisions.
     
-    This agent:
-    - Converts game state to text description
-    - Queries LLM for the best action
-    - Can follow complex strategies
-    - Has interpretable decision-making
-    
-    Note: Requires OpenAI API key in .env file
+    The agent converts game state to natural language descriptions
+    and asks the LLM to choose an action.
     """
     
-    # Common NetHack actions mapped to indices
-    ACTION_MAP = {
-        'north': 0, 'k': 0, 'up': 0,
-        'south': 1, 'j': 1, 'down': 1,
-        'east': 2, 'l': 2, 'right': 2,
-        'west': 3, 'h': 3, 'left': 3,
-        'wait': 4, '.': 4,
-        'search': 5, 's': 5,
-        'eat': 6, 'e': 6,
-        'pick': 7, ',': 7,
-        'inventory': 8, 'i': 8,
-        'attack': 9,
+    # NetHack action mapping (simplified)
+    ACTION_NAMES = {
+        0: "no-op",
+        1: "move north",
+        2: "move east", 
+        3: "move south",
+        4: "move west",
+        5: "move northeast",
+        6: "move southeast",
+        7: "move southwest",
+        8: "move northwest",
+        9: "wait/search",
+        10: "pickup item",
+        11: "kick",
+        12: "open door",
+        13: "close door",
+        14: "eat food",
+        15: "wield weapon",
+        16: "wear armor",
+        17: "read scroll",
+        18: "quaff potion",
+        19: "zap wand",
+        20: "apply tool",
     }
     
-    def __init__(self, action_space, observation_space, config=None):
-        super().__init__(action_space, observation_space, config)
-        
-        if not OPENAI_AVAILABLE:
-            raise ImportError("OpenAI package not installed. Run: pip install openai")
-        
-        # Get API key
-        api_key = os.getenv('OPENAI_API_KEY')
-        if not api_key:
-            raise ValueError("OPENAI_API_KEY not found in environment. Create a .env file with your API key.")
-        
-        self.client = OpenAI(api_key=api_key)
-        self.model = self.config.get('model', 'gpt-3.5-turbo')
-        self.max_tokens = self.config.get('max_tokens', 150)
-        self.temperature = self.config.get('temperature', 0.7)
-        
-        # Conversation history for context
-        self.conversation_history: List[Dict] = []
-        self.max_history = self.config.get('max_history', 5)
-        
-        # Statistics
-        self.total_reward = 0.0
-        self.episode_rewards = []
-        self.api_calls = 0
-        self.decisions = []
-        
-    def _create_state_description(self, observation: Dict) -> str:
+    def __init__(
+        self, 
+        action_space: int, 
+        observation_space: Any,
+        model: str = None,
+        temperature: float = 0.7,
+        max_history: int = 5
+    ):
         """
-        Convert NetHack observation to text description.
+        Initialize the LLM agent.
         
         Args:
-            observation: NLE observation dictionary
+            action_space: Number of possible actions
+            observation_space: Observation space from environment
+            model: LLM model to use (default from env var or gpt-4-turbo-preview)
+            temperature: Sampling temperature for LLM
+            max_history: Number of recent actions to include in context
+        """
+        super().__init__(action_space, observation_space)
+        
+        if not OPENAI_AVAILABLE:
+            raise ImportError("openai package is required for LLM agent")
+            
+        # Initialize OpenAI client
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY not found in environment variables. "
+                           "Please set it in .env file")
+        
+        self.client = OpenAI(api_key=api_key)
+        self.model = model or os.getenv("LLM_MODEL", "gpt-4-turbo-preview")
+        self.temperature = temperature
+        
+        # Action history for context
+        self.max_history = max_history
+        self.action_history = []
+        
+        # Statistics
+        self.llm_calls = 0
+        self.llm_errors = 0
+        
+    def _describe_game_state(self, observation: Dict[str, Any]) -> str:
+        """
+        Convert game observation to natural language description.
+        
+        Args:
+            observation: Raw observation from environment
             
         Returns:
-            Human-readable text description of game state
+            Natural language description of game state
         """
-        description_parts = []
+        description = "Current NetHack Game State:\n\n"
         
         # Character stats
         if 'blstats' in observation:
             stats = observation['blstats']
-            # NLE blstats format: [x, y, monster_num, strength, dex, con, int, wis, cha, 
-            #                      score, hp, maxhp, depth, gold, energy, maxenergy, ac, 
-            #                      level, exp, time, hunger]
-            if len(stats) >= 21:
-                description_parts.append(f"HP: {stats[10]}/{stats[11]}")
-                description_parts.append(f"Dungeon Level: {stats[12]}")
-                description_parts.append(f"Gold: {stats[13]}")
-                
-                hunger_state = self._interpret_hunger(stats[20])
-                if hunger_state:
-                    description_parts.append(f"Hunger: {hunger_state}")
+            description += f"Your Character:\n"
+            description += f"- Depth: Level {stats[12] if len(stats) > 12 else '?'}\n"
+            description += f"- HP: {stats[10] if len(stats) > 10 else '?'}/{stats[11] if len(stats) > 11 else '?'}\n"
+            description += f"- Experience: Level {stats[18] if len(stats) > 18 else '?'}\n"
+            description += f"- Gold: {stats[13] if len(stats) > 13 else 0}\n"
+            description += "\n"
         
-        # Recent message (if available)
+        # Message (game feedback)
         if 'message' in observation:
-            msg = observation['message']
-            if isinstance(msg, bytes):
-                msg = msg.decode('ascii', errors='ignore').strip()
-            elif isinstance(msg, str):
-                msg = msg.strip()
+            msg = bytes(observation['message']).decode('ascii', errors='ignore').strip()
             if msg:
-                description_parts.append(f"Message: {msg}")
+                description += f"Last Message: {msg}\n\n"
         
-        # Surroundings (simplified - checking nearby glyphs)
+        # Visible area description (simplified)
         if 'glyphs' in observation:
             glyphs = observation['glyphs']
-            center_y, center_x = 11, 40  # Approximate player position
-            nearby_info = self._describe_surroundings(glyphs, center_y, center_x)
-            if nearby_info:
-                description_parts.append(f"Surroundings: {nearby_info}")
+            # Get center area around player
+            center_y, center_x = glyphs.shape[0] // 2, glyphs.shape[1] // 2
+            
+            description += "Nearby surroundings (simplified):\n"
+            # Check for monsters, items, walls, etc. in nearby area
+            nearby = glyphs[max(0, center_y-2):center_y+3, max(0, center_x-2):center_x+3]
+            
+            # Simplified terrain detection
+            has_wall = np.any((nearby >= 0) & (nearby < 50))
+            has_monster = np.any((nearby >= 381) & (nearby < 650))
+            has_item = np.any((nearby >= 4000))
+            
+            if has_monster:
+                description += "- Monsters nearby! Be careful.\n"
+            if has_item:
+                description += "- Items on the ground nearby.\n"
+            if has_wall:
+                description += "- Walls or doors nearby.\n"
+            description += "\n"
         
-        return " | ".join(description_parts) if description_parts else "Starting in NetHack dungeon."
+        # Recent action history
+        if self.action_history:
+            description += "Recent actions:\n"
+            for action_name in self.action_history[-self.max_history:]:
+                description += f"- {action_name}\n"
+            description += "\n"
+        
+        return description
     
-    def _interpret_hunger(self, hunger_value: int) -> str:
-        """Interpret hunger state from value."""
-        if hunger_value < 150:
-            return "Fainting"
-        elif hunger_value < 350:
-            return "Weak"
-        elif hunger_value < 1000:
-            return "Hungry"
-        elif hunger_value > 1500:
-            return "Satiated"
-        return ""
-    
-    def _describe_surroundings(self, glyphs, y: int, x: int, radius: int = 3) -> str:
-        """Describe what's around the player."""
-        # This is a simplified version - in practice you'd decode glyphs properly
-        # For now, we'll just note if there are monsters or items nearby
-        h, w = glyphs.shape
-        monsters_nearby = False
-        items_nearby = False
-        
-        for dy in range(-radius, radius + 1):
-            for dx in range(-radius, radius + 1):
-                ny, nx = y + dy, x + dx
-                if 0 <= ny < h and 0 <= nx < w:
-                    glyph = glyphs[ny, nx]
-                    # Monster glyphs are typically in range 381-955
-                    if 381 <= glyph <= 955:
-                        monsters_nearby = True
-                    # Item glyphs are typically in range 3851-4381
-                    elif 3851 <= glyph <= 4381:
-                        items_nearby = True
-        
-        notes = []
-        if monsters_nearby:
-            notes.append("enemies nearby")
-        if items_nearby:
-            notes.append("items nearby")
-        
-        return ", ".join(notes) if notes else "corridor"
-    
-    def _build_prompt(self, state_description: str) -> str:
-        """Build the prompt for the LLM."""
-        system_prompt = """You are an expert NetHack player. NetHack is a roguelike dungeon crawler where you must survive and descend through dungeons.
-
-Your goal is to survive as long as possible and make progress through the dungeon.
-
-Key strategies:
-- Explore carefully and avoid unnecessary fights
-- Manage your hunger - eat when hungry
-- Search for secret doors and traps
-- Pick up useful items
-- Fight only when necessary or when you have the advantage
-
-Available actions include:
-- Movement: north, south, east, west (or k, j, l, h)
-- wait (rest in place)
-- search (find secret doors/traps)
-- eat (when hungry)
-- pick (pick up items)
-- inventory (check items)
-- attack (fight enemies)
-
-Based on the current game state, choose the SINGLE BEST action. Respond with ONLY the action name, nothing else."""
-
-        user_prompt = f"Current state: {state_description}\n\nWhat action should I take?"
-        
-        return system_prompt, user_prompt
-    
-    def act(self, observation: Dict, reward: float = 0.0, done: bool = False) -> int:
+    def _get_available_actions(self) -> str:
         """
-        Use LLM to decide action based on game state.
+        Get a description of available actions.
+        
+        Returns:
+            String describing available actions
+        """
+        actions = "Available actions:\n"
+        for idx, name in sorted(self.ACTION_NAMES.items()):
+            if idx < self.action_space:
+                actions += f"{idx}: {name}\n"
+        return actions
+    
+    def act(self, observation: Dict[str, Any]) -> int:
+        """
+        Select an action using the LLM.
         
         Args:
             observation: Current game state
-            reward: Reward from previous action
-            done: Whether episode is done
             
         Returns:
-            Selected action
+            Action index
         """
-        self.step_count += 1
-        self.total_reward += reward
-        
-        if done:
-            self.episode_rewards.append(self.total_reward)
-            self.total_reward = 0.0
-            self.conversation_history = []
-            return 0
-        
-        # Create state description
-        state_desc = self._create_state_description(observation)
-        
-        # Build prompt
-        system_prompt, user_prompt = self._build_prompt(state_desc)
-        
-        # Query LLM
         try:
-            messages = [{"role": "system", "content": system_prompt}]
+            # Describe the game state
+            state_description = self._describe_game_state(observation)
+            available_actions = self._get_available_actions()
             
-            # Add recent conversation history for context
-            messages.extend(self.conversation_history[-self.max_history:])
-            messages.append({"role": "user", "content": user_prompt})
-            
+            # Create prompt for LLM
+            system_prompt = """You are an expert NetHack player. NetHack is a roguelike dungeon crawler game.
+Your goal is to survive, explore the dungeon, defeat monsters, collect items, and eventually retrieve the Amulet of Yendor.
+
+Key strategies:
+- Explore carefully and avoid unnecessary fights early on
+- Pick up useful items and gold
+- Watch your HP and retreat if low
+- Search for hidden doors and traps
+- Use your inventory wisely (food, potions, scrolls, weapons)
+- Remember that NetHack is very difficult - play conservatively
+
+You will be given the current game state and must choose the best action."""
+
+            user_prompt = f"""{state_description}
+
+{available_actions}
+
+Based on the current situation, what is the best action to take?
+Respond with ONLY the action number (0-{min(20, self.action_space-1)}). No explanation needed."""
+
+            # Call LLM
             response = self.client.chat.completions.create(
                 model=self.model,
-                messages=messages,
-                max_tokens=self.max_tokens,
-                temperature=self.temperature
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                temperature=self.temperature,
+                max_tokens=10
             )
             
-            self.api_calls += 1
+            self.llm_calls += 1
             
-            # Extract action from response
-            action_text = response.choices[0].message.content.strip().lower()
+            # Parse response
+            action_text = response.choices[0].message.content.strip()
             
-            # Store in history
-            self.conversation_history.append({"role": "user", "content": user_prompt})
-            self.conversation_history.append({"role": "assistant", "content": action_text})
+            # Extract number from response
+            import re
+            numbers = re.findall(r'\d+', action_text)
+            if numbers:
+                action = int(numbers[0])
+                # Validate action
+                if 0 <= action < self.action_space:
+                    # Update history
+                    action_name = self.ACTION_NAMES.get(action, f"action_{action}")
+                    self.action_history.append(action_name)
+                    if len(self.action_history) > self.max_history:
+                        self.action_history.pop(0)
+                    return action
             
-            # Map text to action
-            action = self._map_action(action_text)
-            
-            # Store decision
-            self.decisions.append({
-                'state': state_desc,
-                'llm_response': action_text,
-                'action': action,
-                'reward': reward
-            })
-            
-            return action
+            # If parsing failed, use a safe default (move randomly)
+            print(f"Warning: Could not parse LLM response: {action_text}")
+            return np.random.randint(1, 9)  # Random movement
             
         except Exception as e:
-            print(f"LLM API Error: {e}")
-            # Fallback to random action
-            return self.action_space.sample()
-    
-    def _map_action(self, action_text: str) -> int:
-        """
-        Map LLM text response to action integer.
-        
-        Args:
-            action_text: Text response from LLM
-            
-        Returns:
-            Action integer
-        """
-        action_text = action_text.lower().strip()
-        
-        # Try direct mapping
-        for key, action_idx in self.ACTION_MAP.items():
-            if key in action_text:
-                return action_idx
-        
-        # Default to random if no match
-        print(f"Unknown action '{action_text}', using random")
-        return self.action_space.sample()
+            self.llm_errors += 1
+            print(f"Error in LLM agent: {e}")
+            # Fallback to random movement
+            return np.random.randint(1, 9)
     
     def reset(self):
-        """Reset for new episode."""
+        """Reset at the start of a new episode."""
         super().reset()
-        self.total_reward = 0.0
-        self.conversation_history = []
+        self.action_history = []
     
     def get_stats(self) -> Dict[str, Any]:
-        """Return agent statistics."""
+        """
+        Get agent statistics.
+        
+        Returns:
+            Dictionary of statistics
+        """
         stats = super().get_stats()
         stats.update({
-            'mean_reward': sum(self.episode_rewards) / len(self.episode_rewards) if self.episode_rewards else 0.0,
-            'api_calls': self.api_calls,
-            'avg_calls_per_episode': self.api_calls / max(1, len(self.episode_rewards)),
-            'agent_type': 'llm'
+            'llm_calls': self.llm_calls,
+            'llm_errors': self.llm_errors,
+            'llm_success_rate': (self.llm_calls - self.llm_errors) / max(1, self.llm_calls)
         })
         return stats
     
-    def save_decisions(self, path: str):
-        """Save decision history for analysis."""
-        with open(path, 'w') as f:
-            json.dump(self.decisions, f, indent=2)
-        print(f"Decisions saved to {path}")
-
+    def __repr__(self):
+        return f"LLMAgent(model={self.model}, calls={self.llm_calls})"

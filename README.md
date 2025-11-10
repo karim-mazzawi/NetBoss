@@ -1,182 +1,188 @@
 # NetBoss - NetHack Agent Framework
 
-A comprehensive framework for developing and experimenting with different types of NetHack-playing agents.
+A comprehensive framework for experimenting with different AI agents that play NetHack, including reinforcement learning, LLM-powered, and hybrid approaches.
 
-## Overview
+## Features
 
-This project provides multiple agent implementations for playing NetHack:
-
-1. **Random Agent** - Baseline agent that takes random actions
-2. **Reinforcement Learning Agent** - DQN-based deep RL agent
-3. **LLM-Powered Agent** - Uses language models to make decisions
-4. **Hybrid/Rule-Based Agent** - Combines heuristics with learned behavior
-
-## Installation
-
-### Prerequisites
-
-- Python 3.8 or higher
-- Git
-
-### Setup
-
-1. Clone this repository:
-```bash
-git clone <your-repo-url>
-cd NetBoss
-```
-
-2. Create a virtual environment:
-```bash
-python -m venv venv
-```
-
-3. Activate the virtual environment:
-- Windows: `venv\Scripts\activate`
-- Linux/Mac: `source venv/bin/activate`
-
-4. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
-
-### For LLM Agent
-
-Create a `.env` file in the root directory:
-```
-OPENAI_API_KEY=your_api_key_here
-```
-
-## Usage
-
-### Run a specific agent:
-
-```bash
-# Random agent
-python main.py --agent random --episodes 10
-
-# RL agent (training)
-python main.py --agent rl --episodes 1000 --train
-
-# RL agent (evaluation)
-python main.py --agent rl --episodes 10 --load checkpoints/best_model.pth
-
-# LLM agent
-python main.py --agent llm --episodes 5
-
-# Hybrid agent
-python main.py --agent hybrid --episodes 10
-```
-
-### Additional Options:
-
-```bash
-# Render the game
-python main.py --agent random --episodes 1 --render
-
-# Save replay
-python main.py --agent rl --episodes 1 --save-replay
-
-# Custom save directory
-python main.py --agent rl --train --save-dir my_models
-```
+- **Multiple Agent Types**: Experiment with different approaches to playing NetHack
+  - Random Baseline Agent
+  - Reinforcement Learning Agent (DQN)
+  - LLM-Powered Agent (GPT-based)
+  - Hybrid Rule-Based Agent
+  
+- **Easy Experimentation**: Simple interface to switch between agents and compare performance
+- **Extensible**: Easy to add your own custom agents
+- **Monitoring**: TensorBoard integration for training visualization
 
 ## Project Structure
 
 ```
 NetBoss/
-├── agents/
-│   ├── __init__.py
-│   ├── base_agent.py        # Abstract base class
-│   ├── random_agent.py      # Random baseline
-│   ├── rl_agent.py          # Deep RL (DQN)
-│   ├── llm_agent.py         # LLM-powered
-│   └── hybrid_agent.py      # Rule-based + learning
-├── utils/
-│   ├── __init__.py
-│   ├── environment.py       # Environment wrappers
-│   ├── state_parser.py      # Parse game state
-│   └── visualizer.py        # Visualization utilities
-├── main.py                  # Main entry point
-├── requirements.txt
-├── .env.example
-└── README.md
+├── agents/                 # Agent implementations
+│   ├── base_agent.py      # Base agent interface
+│   ├── random_agent.py    # Simple random baseline
+│   ├── rl_agent.py        # Deep RL agent (DQN)
+│   ├── llm_agent.py       # LLM-powered agent
+│   └── hybrid_agent.py    # Rule-based + neural hybrid
+├── utils/                  # Utility functions
+│   ├── env_wrapper.py     # Environment wrappers
+│   ├── replay_buffer.py   # Experience replay for RL
+│   └── visualizer.py      # Game state visualization
+├── configs/               # Configuration files
+│   └── default_config.py  # Default hyperparameters
+├── main.py               # Main entry point
+├── train.py              # Training script for RL agents
+├── evaluate.py           # Evaluation script
+├── requirements.txt      # Python dependencies
+└── README.md            # This file
+```
+
+## Installation
+
+1. **Clone the repository**:
+```bash
+git clone <your-repo-url>
+cd NetBoss
+```
+
+2. **Create a virtual environment** (recommended):
+```bash
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+```
+
+3. **Install dependencies**:
+```bash
+pip install -r requirements.txt
+```
+
+4. **For LLM-powered agent, set up your API key**:
+Create a `.env` file in the project root:
+```
+OPENAI_API_KEY=your_api_key_here
+```
+
+## Quick Start
+
+### Run a Random Agent
+```bash
+python main.py --agent random --episodes 5
+```
+
+### Run an LLM-Powered Agent
+```bash
+python main.py --agent llm --episodes 3
+```
+
+### Train a Reinforcement Learning Agent
+```bash
+python train.py --agent rl --episodes 10000
+```
+
+### Run a Hybrid Agent
+```bash
+python main.py --agent hybrid --episodes 5
+```
+
+### Evaluate an Agent
+```bash
+python evaluate.py --agent rl --checkpoint checkpoints/best_model.pth --episodes 100
 ```
 
 ## Agent Descriptions
 
-### Random Agent
-A baseline agent that selects actions uniformly at random. Useful for:
-- Understanding the environment
-- Establishing baseline performance
-- Testing the environment setup
+### 1. Random Agent (`random_agent.py`)
+A baseline agent that takes random actions. Useful for establishing a performance baseline.
 
-### RL Agent (DQN)
-Deep Q-Network agent that learns through experience:
-- Uses convolutional neural networks for screen observations
-- Experience replay for stable learning
+### 2. RL Agent (`rl_agent.py`)
+A Deep Q-Network (DQN) agent that learns through reinforcement learning. Features:
+- Experience replay
+- Target network
 - Epsilon-greedy exploration
-- Target network for stable Q-learning
+- TensorBoard logging
 
-### LLM Agent
-Uses large language models to make decisions:
-- Converts game state to text description
-- Queries LLM for next action
-- Can follow complex strategies
-- Interpretable decision-making
+### 3. LLM Agent (`llm_agent.py`)
+Uses GPT-4 or similar LLMs to make decisions based on game state descriptions. Features:
+- Natural language reasoning
+- Context-aware decision making
+- Interpretable behavior
 
-### Hybrid Agent
-Combines rule-based heuristics with learning:
-- Hard-coded rules for basic tasks (eating, fighting)
-- ML for complex decision-making
+### 4. Hybrid Agent (`hybrid_agent.py`)
+Combines rule-based logic with learned behaviors:
+- Hand-crafted rules for common scenarios
+- Neural network for complex decisions
 - Best of both worlds approach
-- Sample efficient
 
-## Training Tips
+## NetHack Basics
 
-### For RL Agents:
-- Start with small networks and simple observations
-- Use reward shaping to guide learning
-- Monitor training with TensorBoard: `tensorboard --logdir runs/`
-- Be patient - NetHack is very challenging!
+NetHack is a complex roguelike game with:
+- **Procedurally generated dungeons**
+- **Permadeath** (game ends when character dies)
+- **Rich action space** (100+ possible actions)
+- **Partial observability** (fog of war)
+- **Complex game mechanics** (hunger, inventory, combat, magic, etc.)
 
-### For LLM Agents:
-- API costs can add up - use carefully
-- Consider caching decisions for similar states
-- Prompt engineering is crucial
-- Use smaller models (GPT-3.5) for experimentation
+## Development
+
+### Adding a New Agent
+
+1. Create a new file in `agents/` directory
+2. Inherit from `BaseAgent` class
+3. Implement the `act()` method
+4. Register the agent in `main.py`
+
+Example:
+```python
+from agents.base_agent import BaseAgent
+
+class MyCustomAgent(BaseAgent):
+    def act(self, observation):
+        # Your logic here
+        return action
+```
+
+### Training Tips
+
+- Start with small number of episodes to test
+- Use TensorBoard to monitor training: `tensorboard --logdir=runs`
+- Save checkpoints frequently
+- NetHack is very hard - don't expect quick results!
 
 ## Performance Benchmarks
 
-NetHack is notoriously difficult. Here are realistic expectations:
-
-- **Random Agent**: ~50-100 turns, rarely survives Dungeon Level 2
-- **RL Agent** (untrained): Similar to random
-- **RL Agent** (trained 1M steps): ~500-1000 turns, occasional Level 3-4
-- **LLM Agent**: Varies greatly, can show intelligent behavior but costly
-- **Hybrid Agent**: Best balance of performance and efficiency
+Expected performance (score after 1000 episodes):
+- Random Agent: ~50-100
+- RL Agent (untrained): ~50-100
+- RL Agent (trained 10k episodes): ~200-500
+- LLM Agent: Varies (200-1000+)
+- Hybrid Agent: ~300-800
 
 ## Contributing
 
-Contributions are welcome! Some ideas:
-- New agent architectures
-- Better reward shaping
-- Improved state representations
-- Performance optimizations
+Feel free to add new agents, improve existing ones, or enhance the framework!
 
 ## Resources
 
-- [NetHack Learning Environment](https://github.com/facebookresearch/nle)
+- [NetHack Learning Environment (NLE)](https://github.com/facebookresearch/nle)
 - [NetHack Wiki](https://nethackwiki.com/)
-- [MiniHack](https://github.com/facebookresearch/minihack) - Simplified tasks
+- [NLE Paper](https://arxiv.org/abs/2006.13760)
 
 ## License
 
-MIT License - feel free to use and modify!
+MIT License - Feel free to use and modify as you wish!
+
+## Troubleshooting
+
+### Installation Issues
+- Make sure you have Python 3.8+ installed
+- On Windows, you may need Visual Studio Build Tools for NLE
+- Try `pip install --upgrade pip` before installing requirements
+
+### Runtime Issues
+- If NLE crashes, try reinstalling: `pip uninstall nle && pip install nle`
+- For GPU support with PyTorch, install CUDA-compatible version
+- LLM agent requires valid API key in `.env` file
 
 ## Acknowledgments
 
-- Facebook Research for NLE
-- NetHack DevTeam for the game
-- The NetHack community
-
+Built on top of the excellent NetHack Learning Environment by Facebook Research.
