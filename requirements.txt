@@ -1,0 +1,26 @@
+# Core NetHack Environment
+nle>=0.9.0
+gym>=0.21.0
+
+# Deep Learning & RL
+torch>=2.0.0
+numpy>=1.21.0
+tensorboard>=2.10.0
+
+# LLM Integration (OpenAI)
+openai>=1.0.0
+python-dotenv>=1.0.0
+
+# Alternative LLM options (uncomment if needed)
+# anthropic>=0.7.0
+# transformers>=4.30.0
+
+# Utilities
+tqdm>=4.65.0
+Pillow>=9.5.0
+matplotlib>=3.7.0
+
+# Optional: Advanced RL libraries (uncomment to use)
+# stable-baselines3>=2.0.0
+# ray[rllib]>=2.5.0
+

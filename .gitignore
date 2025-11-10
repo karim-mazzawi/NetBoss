@@ -1,0 +1,73 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs and databases
+*.log
+*.sqlite3
+*.db
+
+# Model checkpoints and training outputs
+checkpoints/
+runs/
+logs/
+models/
+*.pth
+*.pt
+*.ckpt
+
+# Environment variables
+.env
+.env.local
+
+# NetHack specific
+*.ttyrec
+nle_data/
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+*.ipynb
+
+# TensorBoard
+events.out.tfevents.*
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
