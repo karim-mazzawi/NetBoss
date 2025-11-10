@@ -1,7 +1,3 @@
-# Core NetHack Environment
-nle>=0.9.0
-gym>=0.21.0
-
 # Deep Learning & RL
 torch>=2.0.0
 numpy>=1.21.0

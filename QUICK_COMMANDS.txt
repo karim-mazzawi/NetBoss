@@ -5,7 +5,7 @@
 📂 PROJECT LOCATION: f:\projects\NetBoss
 
 ================================================================================
-✅ WORKS NOW (WITHOUT NLE)
+🎮 RUN AGENTS
 ================================================================================
 
 # Test Random Agent (Baseline)
@@ -20,33 +20,14 @@ python demo.py --agent rl --episodes 3
 # Test LLM Agent (Requires .env with OPENAI_API_KEY)
 python demo.py --agent llm --episodes 2
 
-================================================================================
-⏳ AFTER INSTALLING NLE
-================================================================================
-
-# Install NLE (requires Visual Studio Build Tools on Windows)
-pip install nle
-
-# Run on Real NetHack
-python main.py --agent random --episodes 5
-python main.py --agent hybrid --episodes 5 --render
-
-# Train RL Agent
-python train.py --agent rl --episodes 1000
-
-# Monitor Training with TensorBoard
-tensorboard --logdir=logs
-
-# Evaluate Trained Agent
-python evaluate.py --agent rl --checkpoint checkpoints\rl_best.pth --episodes 100
+# Render to Console (see the game)
+python demo.py --agent hybrid --episodes 1 --render
 
 ================================================================================
 📚 DOCUMENTATION
 ================================================================================
 
-STATUS.md           - Current project status (READ THIS FIRST!)
 QUICKSTART.md       - Detailed getting started guide  
-WINDOWS_INSTALL.md  - How to install NLE on Windows
 README.md           - Complete project documentation
 
 ================================================================================
@@ -66,10 +47,7 @@ README.md           - Complete project documentation
 📁 KEY FILES
 ================================================================================
 
-demo.py             - Test agents WITHOUT NLE (WORKS NOW!)
-main.py             - Run agents on real NetHack (needs NLE)
-train.py            - Train RL agents (needs NLE)
-evaluate.py         - Evaluate and benchmark agents (needs NLE)
+demo.py             - Test agents with mock environment
 
 agents/
   ├─ random_agent.py    - Random baseline agent
@@ -84,11 +62,11 @@ agents/
 1. Test agents in demo mode:
    python demo.py --agent random --episodes 5
 
-2. Read STATUS.md for full project overview
+2. Read README.md for full project overview
 
-3. Install NLE when ready (see WINDOWS_INSTALL.md)
+3. Start modifying agents in agents/ directory!
 
-4. Start modifying agents in agents/ directory!
+4. Experiment with different agent types!
 
 ================================================================================
 💡 POWERSHELL TIPS

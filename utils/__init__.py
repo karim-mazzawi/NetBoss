@@ -2,10 +2,10 @@
 Utility package for NetBoss.
 """
 
-from utils.env_wrapper import make_nethack_env
 from utils.visualizer import GameVisualizer
+from utils.state_parser import StateParser
 
 __all__ = [
-    'make_nethack_env',
     'GameVisualizer',
+    'StateParser',
 ]

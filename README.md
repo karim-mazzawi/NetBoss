@@ -25,14 +25,11 @@ NetBoss/
 │   ├── llm_agent.py       # LLM-powered agent
 │   └── hybrid_agent.py    # Rule-based + neural hybrid
 ├── utils/                  # Utility functions
-│   ├── env_wrapper.py     # Environment wrappers
-│   ├── replay_buffer.py   # Experience replay for RL
+│   ├── state_parser.py    # Game state parsing
 │   └── visualizer.py      # Game state visualization
 ├── configs/               # Configuration files
 │   └── default_config.py  # Default hyperparameters
-├── main.py               # Main entry point
-├── train.py              # Training script for RL agents
-├── evaluate.py           # Evaluation script
+├── demo.py               # Demo with mock environment
 ├── requirements.txt      # Python dependencies
 └── README.md            # This file
 ```
@@ -66,27 +63,22 @@ OPENAI_API_KEY=your_api_key_here
 
 ### Run a Random Agent
 ```bash
-python main.py --agent random --episodes 5
+python demo.py --agent random --episodes 5
 ```
 
 ### Run an LLM-Powered Agent
 ```bash
-python main.py --agent llm --episodes 3
-```
-
-### Train a Reinforcement Learning Agent
-```bash
-python train.py --agent rl --episodes 10000
+python demo.py --agent llm --episodes 3
 ```
 
 ### Run a Hybrid Agent
 ```bash
-python main.py --agent hybrid --episodes 5
+python demo.py --agent hybrid --episodes 5
 ```
 
-### Evaluate an Agent
+### Run an RL Agent
 ```bash
-python evaluate.py --agent rl --checkpoint checkpoints/best_model.pth --episodes 100
+python demo.py --agent rl --episodes 3
 ```
 
 ## Agent Descriptions
@@ -129,7 +121,7 @@ NetHack is a complex roguelike game with:
 1. Create a new file in `agents/` directory
 2. Inherit from `BaseAgent` class
 3. Implement the `act()` method
-4. Register the agent in `main.py`
+4. Register the agent in `demo.py`
 
 Example:
 ```python
@@ -141,12 +133,11 @@ class MyCustomAgent(BaseAgent):
         return action
 ```
 
-### Training Tips
+### Development Tips
 
 - Start with small number of episodes to test
-- Use TensorBoard to monitor training: `tensorboard --logdir=runs`
-- Save checkpoints frequently
-- NetHack is very hard - don't expect quick results!
+- The demo uses a mock NetHack environment for testing agent logic
+- NetHack is very hard - agents are designed to be challenging!
 
 ## Performance Benchmarks
 
@@ -163,9 +154,8 @@ Feel free to add new agents, improve existing ones, or enhance the framework!
 
 ## Resources
 
-- [NetHack Learning Environment (NLE)](https://github.com/facebookresearch/nle)
 - [NetHack Wiki](https://nethackwiki.com/)
-- [NLE Paper](https://arxiv.org/abs/2006.13760)
+- [NetHack Official Site](https://www.nethack.org/)
 
 ## License
 
@@ -175,14 +165,8 @@ MIT License - Feel free to use and modify as you wish!
 
 ### Installation Issues
 - Make sure you have Python 3.8+ installed
-- On Windows, you may need Visual Studio Build Tools for NLE
 - Try `pip install --upgrade pip` before installing requirements
 
 ### Runtime Issues
-- If NLE crashes, try reinstalling: `pip uninstall nle && pip install nle`
 - For GPU support with PyTorch, install CUDA-compatible version
 - LLM agent requires valid API key in `.env` file
-
-## Acknowledgments
-
-Built on top of the excellent NetHack Learning Environment by Facebook Research.
