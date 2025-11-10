@@ -1,0 +1,112 @@
+================================================================================
+                    NETBOSS - QUICK COMMAND REFERENCE
+================================================================================
+
+📂 PROJECT LOCATION: f:\projects\NetBoss
+
+================================================================================
+✅ WORKS NOW (WITHOUT NLE)
+================================================================================
+
+# Test Random Agent (Baseline)
+python demo.py --agent random --episodes 3
+
+# Test Hybrid Agent (Rules + Neural Network)  
+python demo.py --agent hybrid --episodes 5
+
+# Test RL Agent (Deep Q-Network)
+python demo.py --agent rl --episodes 3
+
+# Test LLM Agent (Requires .env with OPENAI_API_KEY)
+python demo.py --agent llm --episodes 2
+
+================================================================================
+⏳ AFTER INSTALLING NLE
+================================================================================
+
+# Install NLE (requires Visual Studio Build Tools on Windows)
+pip install nle
+
+# Run on Real NetHack
+python main.py --agent random --episodes 5
+python main.py --agent hybrid --episodes 5 --render
+
+# Train RL Agent
+python train.py --agent rl --episodes 1000
+
+# Monitor Training with TensorBoard
+tensorboard --logdir=logs
+
+# Evaluate Trained Agent
+python evaluate.py --agent rl --checkpoint checkpoints\rl_best.pth --episodes 100
+
+================================================================================
+📚 DOCUMENTATION
+================================================================================
+
+STATUS.md           - Current project status (READ THIS FIRST!)
+QUICKSTART.md       - Detailed getting started guide  
+WINDOWS_INSTALL.md  - How to install NLE on Windows
+README.md           - Complete project documentation
+
+================================================================================
+🔧 SETUP LLM AGENT
+================================================================================
+
+1. Copy environment file:
+   copy .env.example .env
+
+2. Edit .env and add:
+   OPENAI_API_KEY=your_key_here
+
+3. Run:
+   python demo.py --agent llm --episodes 3
+
+================================================================================
+📁 KEY FILES
+================================================================================
+
+demo.py             - Test agents WITHOUT NLE (WORKS NOW!)
+main.py             - Run agents on real NetHack (needs NLE)
+train.py            - Train RL agents (needs NLE)
+evaluate.py         - Evaluate and benchmark agents (needs NLE)
+
+agents/
+  ├─ random_agent.py    - Random baseline agent
+  ├─ rl_agent.py        - Deep Q-Network (DQN) agent  
+  ├─ llm_agent.py       - GPT-4 powered agent
+  └─ hybrid_agent.py    - Rule-based + Neural agent
+
+================================================================================
+🎯 WHAT TO DO NEXT
+================================================================================
+
+1. Test agents in demo mode:
+   python demo.py --agent random --episodes 5
+
+2. Read STATUS.md for full project overview
+
+3. Install NLE when ready (see WINDOWS_INSTALL.md)
+
+4. Start modifying agents in agents/ directory!
+
+================================================================================
+💡 POWERSHELL TIPS
+================================================================================
+
+# PowerShell uses semicolon, not &&
+cd f:\projects\NetBoss; python demo.py --agent random
+
+# Check git status
+git status
+
+# See commit history
+git log --oneline
+
+# Create new branch for experiments
+git checkout -b my-experiment
+
+================================================================================
+🎮 HAVE FUN BUILDING YOUR NETHACK AI!
+================================================================================
+
